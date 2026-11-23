@@ -81,6 +81,8 @@ def copy_toggled_article_to_selected_zone(api, board:str , route: str, confirm_b
 
     target_list=[]
     target_list = [
+        connect_core.TargetUnit('確定要將標記的文章貼入此目錄嗎', response='y'+command.enter),
+        connect_core.TargetUnit('瀏覽', response=command.left),
         connect_core.TargetUnit('精華管理  (n)新增文章 (g)新增目錄 (e)編輯檔案', break_detect=True),
     ]
 
@@ -99,6 +101,8 @@ def copy_toggled_article_to_selected_zone(api, board:str , route: str, confirm_b
         print('精華區有複製問題')
 
     next_index = int(latest_index_match_result['latest_index'])
+
+    cmd = 'q'
 
     target_list = [
         connect_core.TargetUnit('精華管理  (n)新增文章 (g)新增目錄 (e)編輯檔案', response='q'),
