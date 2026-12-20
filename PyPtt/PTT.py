@@ -33,6 +33,7 @@ from . import _api_search_user
 from . import _api_set_board_title
 from . import _api_selected_zone
 from . import _api_util
+from . import _api_set_post_template
 from . import _api_set_signature_file
 from . import check_value
 from . import config
@@ -119,6 +120,8 @@ class API:
         self.ptt_id: str = ''
         self._ptt_pw: str = ''
         self._is_login: bool = False
+        # login() 停在兩階段驗證畫面時保留 target 清單, 給 submit_otp() 接續使用
+        self._otp_target_list = None
 
         host = kwargs.get('host', data_type.HOST.PTT1)
         screen_timeout = kwargs.get('screen_timeout', 3.0)
@@ -241,7 +244,7 @@ class API:
 
         Raises:
             LoginError: 登入失敗。
-            TwoFactorAuthRequired: 偵測到兩階段驗證畫面，PyPtt 無法自動完成驗證。
+            TwoFactorAuthRequired: 此帳號需要兩階段驗證。連線會停在驗證碼輸入畫面，請取得驗證碼後呼叫 :py:meth:`submit_otp` 繼續登入。
             WrongIDorPassword: 帳號或密碼錯誤。
             OnlySecureConnection: 只能使用安全連線。
             ResetYourContactEmail: 請先至信箱設定連絡信箱。
@@ -255,7 +258,7 @@ class API:
                 ptt_bot.login(
                     ptt_id='ptt_id', ptt_pw='ptt_pw', kick_other_session=True)
             except PyPtt.TwoFactorAuthRequired:
-                print('偵測到兩階段驗證，請先手動登入完成驗證')
+                print('需要兩階段驗證，請參考 submit_otp 的範例')
             except PyPtt.LoginError:
                 print('登入失敗')
             except PyPtt.WrongIDorPassword:
@@ -268,6 +271,46 @@ class API:
         """
 
         _api_loginout.login(self, ptt_id, ptt_pw, kick_other_session)
+
+    def submit_otp(self, otp: str) -> None:
+        """
+        送出兩階段驗證碼，接續被 :py:exc:`TwoFactorAuthRequired` 中斷的登入。
+
+        PyPtt 不會自己向使用者要驗證碼：:py:meth:`login` 遇到兩階段驗證畫面時丟出
+        :py:exc:`TwoFactorAuthRequired` 並保留連線，由 app 用自己的介面取得驗證碼後呼叫本方法。
+        驗證碼錯誤時會再丟出 :py:exc:`TwoFactorAuthRequired`，連線仍保留，可以再呼叫一次。
+        錯誤次數過多時 PTT 會中斷連線，此時必須重新呼叫 :py:meth:`login`。
+
+        Args:
+            otp (str): 6 位數字的限時驗證碼，或 8 位數字的救援碼。
+
+        Returns:
+            None
+
+        Raises:
+            TwoFactorAuthRequired: 驗證碼錯誤，可以再呼叫一次本方法。
+            ConnectionClosed: 錯誤次數過多，PTT 已中斷連線。
+            RequireLogin: 目前沒有等待輸入的兩階段驗證。
+
+        範例::
+
+            import PyPtt
+            ptt_bot = PyPtt.API()
+
+            try:
+                ptt_bot.login(ptt_id='ptt_id', ptt_pw='ptt_pw')
+            except PyPtt.TwoFactorAuthRequired:
+                while True:
+                    # 由 app 用自己的介面（對話框、網頁表單等）取得驗證碼
+                    otp = ask_user_for_otp()
+                    try:
+                        ptt_bot.submit_otp(otp)
+                        break
+                    except PyPtt.TwoFactorAuthRequired:
+                        print('驗證碼錯誤，請重新輸入')
+        """
+
+        _api_loginout.submit_otp(self, otp)
 
     def logout(self) -> None:
         """
@@ -791,6 +834,47 @@ class API:
         """
         mark_status =  self.get_mark_status(board, aid, index)
         return mark_status == 'm' or mark_status == '=' or mark_status == 'M'
+    def set_post_template(self, board: str, post_type: str, content: str) -> None:
+        """
+        設定看板某個文章類別的發文範本（板主功能）。
+
+        對應看板設定 →【[管理] 文章類別設定】→「要編輯現有類別的範本嗎」。
+        只更換指定類別的範本，不會修改類別清單本身。
+        目前只支援 PTT1 2026-10 起的新版看板設定選單。
+
+        Args:
+            board (str): 看板名稱。
+            post_type (str): 文章類別名稱，例如「贈送」（不含中括號），必須是看板上已存在的類別。
+            content (str): 新範本內容，會整份取代原本的範本。不可含換行以外的控制字元，
+                且必須能以 Big5 編碼。每行建議不超過 78 bytes（中文 2 bytes），超過會被編輯器折行。
+
+        Returns:
+            None
+
+        Raises:
+            RequireLogin: 需要登入。
+            UnregisteredUser: 未註冊使用者。
+            NoSuchBoard: 看板不存在。
+            NeedModeratorPermission: 需要看板管理員權限。
+            ParameterError: 看板沒有這個文章類別，或 content 含控制字元、無法以 Big5 編碼。
+            UnknownError: 畫面與預期不符；PyPtt 會先放棄編輯、退回文章列表再丟出。
+
+        範例::
+
+            import PyPtt
+
+            ptt_bot = PyPtt.API()
+            try:
+                # .. login ..
+                ptt_bot.set_post_template(board='Test', post_type='問題', content='物品：\n地點：\n')
+                # .. do something ..
+            finally:
+                ptt_bot.logout()
+
+        """
+
+        _api_set_post_template.set_post_template(self, board, post_type, content)
+
     def set_signature_file(self, content: str) -> None:
 
         """
